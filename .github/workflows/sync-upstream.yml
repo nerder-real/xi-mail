@@ -1,0 +1,78 @@
+name: Sync upstream
+
+# 定时把 PastKing/xi-mail 的最新代码合并进本仓库，并触发部署。
+#
+# 流程：fetch 上游 → 合并（自动处理上游重写历史）→ push main → 显式触发
+# Deploy xi-mail。用 GITHUB_TOKEN 的 push 不会触发其他 workflow，所以这里
+# 必须显式 dispatch 一次部署。
+#
+# 任何冲突都会让本 workflow 失败（不 push），线上保持上一个成功版本。
+
+on:
+  schedule:
+    # 每天北京时间 04:00（UTC 20:00）
+    - cron: '0 20 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '只检查是否有更新，不合并、不推送、不部署'
+        type: boolean
+        default: false
+
+# 需要写代码、以及 dispatch 部署 workflow
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Sync upstream
+        id: sync
+        env:
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: bash .github/scripts/sync-upstream.sh
+
+      - name: Push merged result
+        if: steps.sync.outputs.changed == 'true' && inputs.dry_run != true
+        run: git push origin HEAD:main
+
+      - name: Trigger deploy
+        if: steps.sync.outputs.changed == 'true' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh workflow run deploy.yml --ref main
+          echo "✅ 已触发 Deploy xi-mail：${{ github.server_url }}/${{ github.repository }}/actions/workflows/deploy.yml"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### 上游同步结果"
+            echo ""
+            echo "| 项 | 值 |"
+            echo "|---|---|"
+            echo "| 是否有更新 | \`${{ steps.sync.outputs.changed || 'false' }}\` |"
+            echo "| dry run | \`${{ inputs.dry_run || 'false' }}\` |"
+            echo "| 当前 HEAD | \`$(git log --oneline -n 1)\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

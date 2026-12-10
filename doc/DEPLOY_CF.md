@@ -101,11 +101,14 @@ README 里的手动 wrangler CLI，或者 Cloudflare 网页的 "Import a reposit
 
 ## 重新 fork 要加哪些文件
 
-相对上游**只新增文件、不修改任何上游文件**，所以永远不会产生合并冲突：
+相对上游**只新增文件，另仅修改 4 个上游文件**（`init_secret` 最小长度放宽，见 A2），
+其中新增的文件见下表：
 
 | 文件 | 作用 | 必需 |
 |---|---|---|
 | `.github/workflows/deploy.yml` | 部署流程（13 步） | ✅ |
+| `.github/workflows/sync-upstream.yml` | 每天定时同步上游并触发部署 | ✅ |
+| `.github/scripts/sync-upstream.sh` | 上游合并脚本（兼容上游强推/重写历史） | ✅ |
 | `.github/scripts/gen-wrangler-ci.mjs` | 生成带绑定的部署配置，两种模式共用 | ✅ |
 | `.github/scripts/ensure-bindings.mjs` | 部署后只读校验 db/kv | ✅ |
 | `mail-view/pnpm-workspace.yaml` | `allowBuilds` 白名单，缺了前端构建必然失败 | ✅ |
@@ -136,19 +139,31 @@ git push
 |---|---|
 | push 到 `main`（涉及 `mail-worker/`、`mail-view/` 等代码路径） | 自动部署 |
 | push 到 `main`（只改文档等非代码路径） | 不触发（paths 过滤，避免无谓部署） |
+| 每天定时 `Sync upstream` 合并到上游新版本后 | 自动触发部署（见 A2） |
 | 手动 `workflow_dispatch` | 立即部署，可勾选跳过 init |
 
-## A2. 上游同步（手动 Sync Fork 即可）
+## A2. 上游同步（默认每天自动，也可手动）
 
-上游更新时，在 GitHub 网页上正常使用 **Sync fork** 或手动 merge PR 都可以——
-只要 merge 结果 push 到了 `main` 且涉及代码路径，本 workflow 就会自动部署新版本。
+仓库内置 `.github/workflows/sync-upstream.yml`，默认**每天北京时间 04:00** 自动执行：
 
-> 网页 "Sync fork" 在分叉时会提示你开 PR：照做即可，merge 那个 PR 同样触发部署。
+1. fetch `PastKing/xi-mail` 的 `main`；
+2. 有更新就合并：普通情况直接 `merge --no-ff`；若上游强推/重写历史（两边没有共同祖先），
+   自动以「上一次合并的上游提交」为三方基准，只叠加新内容，不会引入无关历史冲突；
+3. 合并成功 → push 到 `main` → **显式触发** `Deploy xi-mail`（用 `GITHUB_TOKEN` 的 push
+   不会触发其他 workflow，所以脚本里主动 dispatch 一次）；
+4. 有冲突 → **不推送**，workflow 失败，线上保持上一版；到 Actions 查看冲突文件，人工处理。
+
+手动触发：**Actions → Sync upstream → Run workflow**（可勾选 `dry_run`，只检查是否有更新）。
+本地也可以直接跑 `bash .github/scripts/sync-upstream.sh`，合并后自行 push。
+
+> fork 仓库的定时 workflow 如果显示被禁用，在 Actions 页面点一次 **Enable workflow** 即可。
+> 网页 **Sync fork** / 手动 merge PR 的老方式依然有效：只要结果 push 到 `main` 且涉及代码路径，也会自动部署。
 > 不需要 `--force` 硬同步（那会丢掉 fork 的自有文件）。
 
-本 fork 相对上游**只新增文件、不修改任何上游文件**（`.gitignore` 也保持与上游一致），
-正常情况下 merge **永远不会冲突**。万一冲突（例如上游新增了同名文件），网页会标出
-冲突文件，人工解决后 merge 即可。
+本 fork 相对上游**只新增文件，另外仅修改 4 个上游文件**（放宽 `init_secret` 最小长度）：
+`mail-worker/src/init/init.js`、`mail-worker/src/utils/secret-policy.js`、
+`mail-worker/test/unit/followup-security.spec.js`、`mail-worker/wrangler.example.toml`。
+正常 merge 冲突概率很低；万一冲突，同步 workflow 会停止且不部署。
 
 ## A3. 配置 Secrets（4 个必填 + 4 个可选）
 
