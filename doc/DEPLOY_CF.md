@@ -149,8 +149,8 @@ git push
 1. fetch `PastKing/xi-mail` 的 `main`；
 2. 有更新就合并：普通情况直接 `merge --no-ff`；若上游强推/重写历史（两边没有共同祖先），
    自动以「上一次合并的上游提交」为三方基准，只叠加新内容，不会引入无关历史冲突；
-3. 合并成功 → push 到 `main` → **显式触发** `Deploy xi-mail`（用 `GITHUB_TOKEN` 的 push
-   不会触发其他 workflow，所以脚本里主动 dispatch 一次）；
+3. 合并成功 → push 到 `main` → 以新提交 SHA **调用可复用的 `deploy.yml`** 完成部署
+   （用 `GITHUB_TOKEN` 的 push 不会触发其他 workflow，所以不依赖 push 事件）；
 4. 有冲突 → **不推送**，workflow 失败，线上保持上一版；到 Actions 查看冲突文件，人工处理。
 
 手动触发：**Actions → Sync upstream → Run workflow**（可勾选 `dry_run`，只检查是否有更新）。

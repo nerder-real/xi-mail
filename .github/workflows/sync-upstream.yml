@@ -1,10 +1,10 @@
 name: Sync upstream
 
-# 定时把 PastKing/xi-mail 的最新代码合并进本仓库，并触发部署。
+# 定时把 PastKing/xi-mail 的最新代码合并进本仓库，并部署。
 #
-# 流程：fetch 上游 → 合并（自动处理上游重写历史）→ push main → 显式触发
-# Deploy xi-mail。用 GITHUB_TOKEN 的 push 不会触发其他 workflow，所以这里
-# 必须显式 dispatch 一次部署。
+# 流程：fetch 上游 → 合并（自动处理上游重写历史）→ push main → 以新 SHA
+# 调用可复用的 deploy.yml。用 GITHUB_TOKEN 的 push 不会触发 push 事件上的
+# 其他 workflow，所以这里用 workflow_call 直接调用，而不是依赖 push 触发。
 #
 # 任何冲突都会让本 workflow 失败（不 push），线上保持上一个成功版本。
 
@@ -19,10 +19,9 @@ on:
         type: boolean
         default: false
 
-# 需要写代码、以及 dispatch 部署 workflow
+# 需要写代码；部署由被调用的 deploy.yml 自己的权限执行
 permissions:
   contents: write
-  actions: write
 
 concurrency:
   group: sync-upstream
@@ -33,6 +32,9 @@ jobs:
     name: Sync
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.sync.outputs.changed }}
+      sha: ${{ steps.sync.outputs.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -55,15 +57,6 @@ jobs:
         if: steps.sync.outputs.changed == 'true' && inputs.dry_run != true
         run: git push origin HEAD:main
 
-      - name: Trigger deploy
-        if: steps.sync.outputs.changed == 'true' && inputs.dry_run != true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          gh workflow run deploy.yml --ref main
-          echo "✅ 已触发 Deploy xi-mail：${{ github.server_url }}/${{ github.repository }}/actions/workflows/deploy.yml"
-
       - name: Summary
         if: always()
         run: |
@@ -76,3 +69,14 @@ jobs:
             echo "| dry run | \`${{ inputs.dry_run || 'false' }}\` |"
             echo "| 当前 HEAD | \`$(git log --oneline -n 1)\` |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy
+    needs: sync
+    if: needs.sync.outputs.changed == 'true' && inputs.dry_run != true
+    uses: ./.github/workflows/deploy.yml
+    with:
+      # 明确部署刚 push 的新提交（workflow_call 的上下文是旧提交）
+      ref: ${{ needs.sync.outputs.sha }}
+      skip_init: false
+    secrets: inherit

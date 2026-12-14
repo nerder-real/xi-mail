@@ -92,3 +92,4 @@ fi
 say ""
 say "Merged: $(git log --oneline -n 1)"
 set_output changed true
+set_output sha "$AFTER"
