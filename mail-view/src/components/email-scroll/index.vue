@@ -49,7 +49,8 @@
         <span v-if="props.type === 'all-email' || total" class="email-count" role="status">
           {{ $t('emailCount', {total: total ?? '—'}) }}
         </span>
-        <el-tooltip v-if="canToggleAccount" :content="accountShow ? $t('hideAccountList') : $t('showAccountList')" placement="bottom">
+        <el-tooltip v-if="canToggleAccount" :content="accountShow ? $t('hideAccountList') : $t('showAccountList')"
+                    placement="bottom-end" :popper-options="rightEdgePopper" :enterable="false">
           <Icon class="icon" width="18" height="18"
                 :icon="accountShow ? 'mingcute:layout-leftbar-close-line' : 'mingcute:layout-leftbar-open-line'"
                 @click="changeAccountShow"/>
@@ -283,6 +284,7 @@
 
 <script setup>
 import {Icon} from "@iconify/vue";
+import {rightEdgePopper} from '@/config/toolbar-popper.js'
 import skeletonBlock from "@/components/email-scroll/skeleton/index.vue"
 import {computed, onActivated, reactive, ref, watch, nextTick, onMounted, onUnmounted } from "vue";
 import {useEmailStore} from "@/store/email.js";
